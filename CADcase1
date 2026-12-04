@@ -1,0 +1,1503 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Desain 3D Modifikasi Robot Pan-Tilt 2-Servo (ESP32)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #f97316;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(249, 115, 22, 0.6);
+            border: 2px solid #ffffff;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #334155;
+            border-radius: 3px;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .annotation-badge {
+            position: absolute;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            transition: opacity 0.2s ease;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+<div id="canvas-container">
+    <!-- 3D Canvas injected here -->
+
+    <!-- Header Info -->
+    <div class="absolute top-4 left-4 right-4 md:right-auto md:w-96 glass-panel rounded-2xl p-4 shadow-2xl z-10">
+        <div class="flex items-center justify-between mb-1">
+            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                MODIFIKASI 2-DOF (2 SERVO)
+            </span>
+            <span class="text-xs text-slate-400 font-mono">ESP32 + SG90/MG90S</span>
+        </div>
+        <h1 class="text-lg font-bold text-white tracking-tight">Mekanisme Pan-Tilt Tiang Robot</h1>
+        <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+            Dimensi: <strong class="text-amber-400">Tiang Bawah 10 cm</strong> • <strong class="text-amber-400">Tiang Atas 4 cm</strong> • <strong class="text-orange-400">Alas Kerangka 14×14 cm</strong> • <strong class="text-emerald-400">Papan 15×12 cm</strong> • <strong class="text-cyan-400">ESP32 di Bawah Alas</strong>.
+        </p>
+        <!-- Camera Presets -->
+        <div class="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-slate-700/70">
+            <button onclick="setCameraView('iso')" class="py-1 px-2 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 transition">Isometrik</button>
+            <button onclick="setCameraView('front')" class="py-1 px-2 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 transition">Depan</button>
+            <button onclick="setCameraView('side')" class="py-1 px-2 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 transition">Samping</button>
+            <button onclick="setCameraView('top')" class="py-1 px-2 rounded-lg text-[11px] font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-600/80 transition">Atas</button>
+        </div>
+    </div>
+
+    <!-- Floating Engineering Labels (Updated via JS 3D Projection) -->
+    <div id="labels-container" class="absolute inset-0 pointer-events-none overflow-hidden z-0">
+        <div id="label-servo1" class="annotation-badge bg-slate-900/90 border border-orange-500/60 text-orange-300 text-[11px] font-medium px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap">
+            <span class="inline-block w-2 h-2 rounded-full bg-orange-500 mr-1.5"></span>Servo 1: Rotasi Tiang (0°–180°)
+        </div>
+        <div id="label-servo2" class="annotation-badge bg-slate-900/90 border border-sky-500/60 text-sky-300 text-[11px] font-medium px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap">
+            <span class="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1.5"></span>Servo 2: Ayun Kiri–Atas–Kanan (90°=Tegak)
+        </div>
+        <div id="label-arduino" class="annotation-badge bg-slate-900/90 border border-cyan-500/60 text-cyan-300 text-[11px] font-medium px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap">
+            <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 mr-1.5"></span>ESP32 DevKit (Di Kolong Alas)
+        </div>
+        <div id="label-tip" class="annotation-badge bg-slate-900/90 border border-emerald-400/70 text-emerald-200 text-[11px] font-semibold px-2.5 py-1 rounded-lg shadow-lg whitespace-nowrap">
+            <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1.5"></span>Papan Platform Atas: 15 × 12 cm
+        </div>
+        <div id="label-dim-lower" class="annotation-badge bg-amber-950/90 border border-amber-400/80 text-amber-300 text-[11px] font-mono font-bold px-2 py-0.5 rounded shadow-lg whitespace-nowrap">
+            ↕ Tiang Bawah: 10 cm (100 mm)
+        </div>
+        <div id="label-dim-upper" class="annotation-badge bg-amber-950/90 border border-amber-400/80 text-amber-300 text-[11px] font-mono font-bold px-2 py-0.5 rounded shadow-lg whitespace-nowrap">
+            ↕ Tiang Atas: 4 cm (40 mm)
+        </div>
+        <div id="label-dim-board" class="annotation-badge bg-emerald-950/90 border border-emerald-400/80 text-emerald-300 text-[11px] font-mono font-bold px-2 py-0.5 rounded shadow-lg whitespace-nowrap">
+            📐 Papan: 15 cm × 12 cm
+        </div>
+        <div id="label-dim-base" class="annotation-badge bg-orange-950/90 border border-orange-400/80 text-orange-300 text-[11px] font-mono font-bold px-2 py-0.5 rounded shadow-lg whitespace-nowrap">
+            🟧 Alas Kerangka: 14 cm × 14 cm
+        </div>
+    </div>
+
+    <!-- Controls Sidebar / Bottom Sheet -->
+    <div class="absolute bottom-4 left-4 right-4 md:left-auto md:top-4 md:bottom-auto md:w-80 glass-panel rounded-2xl p-4 shadow-2xl z-10 flex flex-col gap-3.5">
+        
+        <!-- Servo 1 Control -->
+        <div>
+            <div class="flex justify-between items-center mb-1.5">
+                <label for="servo1-slider" class="text-xs font-semibold text-orange-400 flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
+                    1. Putar Seluruh Tiang (Pan)
+                </label>
+                <span id="servo1-val" class="text-xs font-mono bg-slate-800 px-2 py-0.5 rounded text-white border border-slate-700">90°</span>
+            </div>
+            <input type="range" id="servo1-slider" min="0" max="180" value="90" class="w-full">
+            <div class="flex justify-between text-[10px] text-slate-400 mt-1 font-mono">
+                <span>0° (Kiri)</span>
+                <span>90° (Depan)</span>
+                <span>180° (Kanan)</span>
+            </div>
+        </div>
+
+        <!-- Servo 2 Control -->
+        <div>
+            <div class="flex justify-between items-center mb-1.5">
+                <label for="servo2-slider" class="text-xs font-semibold text-sky-400 flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                    2. Ayun Tiang Atas (Kiri–Atas–Kanan)
+                </label>
+                <span id="servo2-val" class="text-xs font-mono bg-slate-800 px-2 py-0.5 rounded text-sky-300 border border-sky-500/40">90° (Tegak)</span>
+            </div>
+            <input type="range" id="servo2-slider" min="0" max="180" value="90" class="w-full">
+            <div class="flex justify-between text-[10px] text-slate-400 mt-1 font-mono">
+                <span>0° (Kiri)</span>
+                <span class="text-sky-400 font-semibold">90° (Tegak Atas)</span>
+                <span>180° (Kanan)</span>
+            </div>
+        </div>
+
+        <!-- Quick Position Presets for Servo 2 -->
+        <div class="grid grid-cols-3 gap-1.5">
+            <button id="btn-left" class="py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-sky-900/50 text-slate-200 border border-slate-700 hover:border-sky-500/50 transition">
+                ⬅️ Kiri (0°)
+            </button>
+            <button id="btn-up" class="py-1.5 px-2 rounded-lg text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition">
+                ⬆️ Tegak (90°)
+            </button>
+            <button id="btn-right" class="py-1.5 px-2 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-sky-900/50 text-slate-200 border border-slate-700 hover:border-sky-500/50 transition">
+                Kanan (180°) ➡️
+            </button>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-700/70">
+            <button id="btn-auto" class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition flex items-center justify-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Simulasi Otomatis
+            </button>
+            <button id="btn-explode" class="py-2 px-3 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition flex items-center justify-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+                Bongkar Pasang
+            </button>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5">
+            <button id="btn-dim" class="py-1.5 px-1.5 rounded-xl text-[11px] font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition">
+                Ukuran: On
+            </button>
+            <button id="btn-wireframe" class="py-1.5 px-1.5 rounded-xl text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">
+                CAD Wire
+            </button>
+            <button id="btn-labels" class="py-1.5 px-1.5 rounded-xl text-[11px] font-medium bg-orange-500/20 text-orange-300 border border-orange-500/40 hover:bg-orange-500/30 transition">
+                Label: On
+            </button>
+            <button id="btn-reset" class="py-1.5 px-1.5 rounded-xl text-[11px] font-medium bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">
+                Reset
+            </button>
+        </div>
+
+        <!-- View ESP32 Code Button -->
+        <button id="btn-code-modal" class="w-full py-2 px-3 rounded-xl text-xs font-semibold bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/50 transition flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>
+            Lihat & Salin Kode ESP32 (.ino)
+        </button>
+
+        <!-- Helper Hint -->
+        <div class="text-[11px] text-slate-400 text-center bg-slate-950/50 py-1.5 px-2 rounded-lg border border-slate-800/80">
+            🖱️ Geser untuk putar • Klik kanan geser posisi • Scroll Zoom
+        </div>
+    </div>
+
+    <!-- ESP32 Code Modal -->
+    <div id="code-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/60">
+                <div>
+                    <h2 class="text-sm font-bold text-white">Kode ESP32 DevKit (2-Servo Pan-Tilt)</h2>
+                    <p class="text-[11px] text-slate-400">GPIO 18 = Servo 1 (Putar Tiang) • GPIO 19 = Servo 2 (Ayun Atas, 90° = Tegak)</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-copy-code" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition">
+                        Salin Kode
+                    </button>
+                    <button id="btn-close-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+                        ✕
+                    </button>
+                </div>
+            </div>
+            <pre id="arduino-code-block" class="p-4 text-xs font-mono text-emerald-300 overflow-auto leading-relaxed bg-slate-950 select-text">#include &lt;ESP32Servo.h&gt;
+
+const int PIN_SERVO_PAN  = 18;  // Servo 1: Putar seluruh tiang (0° - 180°)
+const int PIN_SERVO_TILT = 19;  // Servo 2: Ayun tiang atas (0°=Kiri, 90°=Tegak, 180°=Kanan)
+
+Servo servoPan;
+Servo servoTilt;
+
+int posPan  = 90;
+int posTilt = 90;
+
+void setup() {
+  Serial.begin(115200);
+  servoPan.setPeriodHertz(50);
+  servoTilt.setPeriodHertz(50);
+  servoPan.attach(PIN_SERVO_PAN, 500, 2400);
+  servoTilt.attach(PIN_SERVO_TILT, 500, 2400);
+  
+  // Posisi awal netral (Menghadap depan & tiang atas tegak lurus)
+  gerakHalus(90, 90, 15);
+}
+
+void loop() {
+  // Demo gerak otomatis sesuai simulasi 3D
+  gerakHalus(90, 10, 12);   // Ayun tiang atas ke Kiri
+  delay(400);
+  gerakHalus(90, 170, 12);  // Ayun tiang atas ke Kanan
+  delay(400);
+  gerakHalus(90, 90, 12);   // Kembali Tegak Atas (90°)
+  delay(500);
+  gerakHalus(30, 90, 14);   // Putar seluruh tiang ke Kiri
+  gerakHalus(150, 90, 14);  // Putar seluruh tiang ke Kanan
+}
+
+void gerakHalus(int targetPan, int targetTilt, int jedaMs) {
+  targetPan  = constrain(targetPan, 0, 180);
+  targetTilt = constrain(targetTilt, 0, 180);
+  while (posPan != targetPan || posTilt != targetTilt) {
+    if (posPan < targetPan) posPan++; else if (posPan > targetPan) posPan--;
+    if (posTilt < targetTilt) posTilt++; else if (posTilt > targetTilt) posTilt--;
+    servoPan.write(posPan);
+    servoTilt.write(posTilt);
+    delay(jedaMs);
+  }
+}</pre>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ============================================================================
+    // 3D ROBOT PAN-TILT CAD VISUALIZER (THREE.JS)
+    // Custom Dimensions:
+    // - Orange Hollow Open-Frame Square Base: 14 cm x 14 cm (elevated on 4 legs)
+    // - ESP32 DevKit mounted underneath the hollow skeleton base
+    // - Lower Mast (Tiang Bawah): 10 cm (100 mm)
+    // - Upper Mast (Tiang Atas): 4 cm (40 mm)
+    // - Top Mounting Board (Papan Atas): 15 cm x 12 cm (150 mm x 120 mm)
+    // - Servo 1: Rotates entire vertical column (Pan 0° - 180°)
+    // - Servo 2: Swings Upper Mast 180° Left (0°) <-> Up (90°) <-> Right (180°)
+    // ============================================================================
+
+    let scene, camera, renderer;
+    let baseGroup, panTurretGroup, tiltArmGroup, topBoardGroup;
+    let servo1Group, servo2Group, arduinoGroup;
+    let lowerDimGroup, upperDimGroup, boardDimGroup, baseDimGroup;
+    let lowerDimAnchor, upperDimAnchor, boardDimAnchor, baseDimAnchor;
+
+    // Exact Scaled Dimensions (1 unit = 1 cm = 10 mm)
+    const BASE_SQUARE_SIZE  = 14.0; // 14 cm x 14 cm Square Open-Frame Base
+    const LOWER_MAST_LENGTH = 10.0; // 10 cm (100 mm)
+    const UPPER_MAST_LENGTH = 4.0;  // 4 cm (40 mm)
+    const BOARD_WIDTH       = 15.0; // 15 cm (150 mm)
+    const BOARD_DEPTH       = 12.0; // 12 cm (120 mm)
+    const BOARD_THICK       = 0.28; // 2.8 mm acrylic/3D-printed plate
+
+    // Simulation & Interaction States
+    let servo1Angle = 90;
+    let servo2Angle = 90;
+    let isAutoDemo = false;
+    let isExploded = false;
+    let explodeFactor = 0;
+    let isWireframe = false;
+    let showLabels = true;
+    let showDimensions = true;
+    let clock = new THREE.Clock();
+
+    // Custom Orbit Camera State
+    let isDragging = false;
+    let isPanning = false;
+    let prevMouse = { x: 0, y: 0 };
+    let spherical = { radius: 34, theta: 0.65, phi: 1.05 };
+    let cameraTarget = new THREE.Vector3(0, 10.5, 0);
+
+    // Materials Library (3D Printed PLA + Electronics)
+    const materials = {
+        orangePLA: new THREE.MeshStandardMaterial({
+            color: 0xff5a00,
+            roughness: 0.42,
+            metalness: 0.08
+        }),
+        whitePLA: new THREE.MeshStandardMaterial({
+            color: 0xf4f6f9,
+            roughness: 0.48,
+            metalness: 0.05
+        }),
+        topBoardMat: new THREE.MeshStandardMaterial({
+            color: 0xe2e8f0,
+            roughness: 0.35,
+            metalness: 0.1
+        }),
+        servoBlue: new THREE.MeshPhysicalMaterial({
+            color: 0x0284c7,
+            roughness: 0.25,
+            metalness: 0.05,
+            transmission: 0.25,
+            transparent: true,
+            opacity: 0.92
+        }),
+        servoHornWhite: new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.3
+        }),
+        metalScrew: new THREE.MeshStandardMaterial({
+            color: 0xcbd5e1,
+            roughness: 0.25,
+            metalness: 0.85
+        }),
+        espPcb: new THREE.MeshStandardMaterial({
+            color: 0x0f172a,
+            roughness: 0.45,
+            metalness: 0.2
+        }),
+        espShield: new THREE.MeshStandardMaterial({
+            color: 0xd1d5db,
+            roughness: 0.25,
+            metalness: 0.9
+        }),
+        blackPlastic: new THREE.MeshStandardMaterial({
+            color: 0x1e293b,
+            roughness: 0.6
+        }),
+        wireOrange: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }),
+        wireRed: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }),
+        wireBrown: new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.5 }),
+        proArc: new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.2,
+            side: THREE.DoubleSide
+        }),
+        dimGold: new THREE.MeshBasicMaterial({
+            color: 0xfbbf24
+        }),
+        dimEmerald: new THREE.MeshBasicMaterial({
+            color: 0x34d399
+        })
+    };
+
+    /**
+     * Build a detailed SG90 / MG90S Micro Servo Motor
+     */
+    function createSG90Servo() {
+        const group = new THREE.Group();
+
+        // Main rectangular body (22.5 x 12 x 22.5 mm scaled)
+        const bodyGeo = new THREE.BoxGeometry(1.18, 2.25, 2.25);
+        const bodyMesh = new THREE.Mesh(bodyGeo, materials.servoBlue);
+        bodyMesh.castShadow = true;
+        bodyMesh.receiveShadow = true;
+        group.add(bodyMesh);
+
+        // Mounting ears/flanges
+        const flangeGeo = new THREE.BoxGeometry(1.18, 0.2, 3.2);
+        const flangeMesh = new THREE.Mesh(flangeGeo, materials.servoBlue);
+        flangeMesh.position.y = 0.55;
+        flangeMesh.castShadow = true;
+        group.add(flangeMesh);
+
+        // Yellow label sticker on side
+        const stickerGeo = new THREE.PlaneGeometry(1.6, 0.95);
+        const stickerMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        const sticker = new THREE.Mesh(stickerGeo, stickerMat);
+        sticker.position.set(0.6, 0.0, 0);
+        sticker.rotation.y = Math.PI / 2;
+        group.add(sticker);
+
+        // Top gear housing cylinder
+        const gearHousing = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.56, 0.56, 0.42, 24),
+            materials.servoBlue
+        );
+        gearHousing.position.set(0, 1.32, 0.52);
+        gearHousing.castShadow = true;
+        group.add(gearHousing);
+
+        // Secondary small boss
+        const smallBoss = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.26, 0.26, 0.35, 16),
+            materials.servoBlue
+        );
+        smallBoss.position.set(0, 1.28, -0.15);
+        group.add(smallBoss);
+
+        // Output drive spline + White Servo Horn
+        const spline = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.24, 0.32, 16),
+            materials.servoHornWhite
+        );
+        spline.position.set(0, 1.62, 0.52);
+        group.add(spline);
+
+        const horn = new THREE.Mesh(
+            new THREE.BoxGeometry(0.45, 0.16, 1.45),
+            materials.servoHornWhite
+        );
+        horn.position.set(0, 1.72, 0.52);
+        group.add(horn);
+
+        return group;
+    }
+
+    /**
+     * Build the Orange 3D-Printed Open-Frame Skeleton Base (14 cm x 14 cm)
+     * Multi-ribbed grid + diagonal truss + stiffening ring so cutouts are smaller, denser, and stronger
+     */
+    function createOrangeBase() {
+        const group = new THREE.Group();
+        const halfBase = BASE_SQUARE_SIZE / 2;
+        const deckY = 1.35;       // Elevated deck height to house ESP32 underneath
+        const frameThick = 0.52;  // Sturdy frame thickness
+        const beamW = 1.15;       // Wider perimeter frame width
+
+        // 1. Sturdy Square Outer Perimeter Frame (4 Beams)
+        const fbBeamGeo = new THREE.BoxGeometry(BASE_SQUARE_SIZE, frameThick, beamW);
+        const lrBeamGeo = new THREE.BoxGeometry(beamW, frameThick, BASE_SQUARE_SIZE - beamW * 2);
+
+        [-halfBase + beamW / 2, halfBase - beamW / 2].forEach(zPos => {
+            const beam = new THREE.Mesh(fbBeamGeo, materials.orangePLA);
+            beam.position.set(0, deckY, zPos);
+            beam.castShadow = true;
+            beam.receiveShadow = true;
+            group.add(beam);
+        });
+
+        [-halfBase + beamW / 2, halfBase - beamW / 2].forEach(xPos => {
+            const beam = new THREE.Mesh(lrBeamGeo, materials.orangePLA);
+            beam.position.set(xPos, deckY, 0);
+            beam.castShadow = true;
+            beam.receiveShadow = true;
+            group.add(beam);
+        });
+
+        // 2. Dense Multi-Grid Sub-Ribs (dividing large openings into smaller, stiffer cutouts)
+        const innerSpan = BASE_SQUARE_SIZE - beamW;
+        const subRibOffsets = [-3.1, 0, 3.1];
+        subRibOffsets.forEach(offset => {
+            // Transverse X-ribs
+            const ribX = new THREE.Mesh(
+                new THREE.BoxGeometry(innerSpan, frameThick * 0.94, 0.62),
+                materials.orangePLA
+            );
+            ribX.position.set(0, deckY, offset);
+            ribX.castShadow = true;
+            ribX.receiveShadow = true;
+            group.add(ribX);
+
+            // Longitudinal Z-ribs
+            const ribZ = new THREE.Mesh(
+                new THREE.BoxGeometry(0.62, frameThick * 0.94, innerSpan),
+                materials.orangePLA
+            );
+            ribZ.position.set(offset, deckY, 0);
+            ribZ.castShadow = true;
+            ribZ.receiveShadow = true;
+            group.add(ribZ);
+        });
+
+        // 3. Diagonal Truss Spokes connecting Center Hub to Corners
+        for (let i = 0; i < 2; i++) {
+            const diagSpoke = new THREE.Mesh(
+                new THREE.BoxGeometry(BASE_SQUARE_SIZE * 1.28, frameThick * 0.92, 0.65),
+                materials.orangePLA
+            );
+            diagSpoke.position.set(0, deckY, 0);
+            diagSpoke.rotation.y = Math.PI / 4 + (i * Math.PI) / 2;
+            diagSpoke.castShadow = true;
+            diagSpoke.receiveShadow = true;
+            group.add(diagSpoke);
+        }
+
+        // 4. Concentric Stiffening Ring around Center Hub to further subdivide central cutouts
+        const midRing = new THREE.Mesh(
+            new THREE.TorusGeometry(4.25, 0.28, 12, 48),
+            materials.orangePLA
+        );
+        midRing.rotation.x = Math.PI / 2;
+        midRing.position.set(0, deckY, 0);
+        midRing.castShadow = true;
+        midRing.receiveShadow = true;
+        group.add(midRing);
+
+        // 5. 4 Elevated Corner Standoff Legs + M4 Mounting Holes (giving clearance for ESP32 underneath)
+        const cornerPos = halfBase - 0.62;
+        [-cornerPos, cornerPos].forEach(cx => {
+            [-cornerPos, cornerPos].forEach(cz => {
+                const footLeg = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.66, 0.76, deckY + frameThick / 2, 20),
+                    materials.orangePLA
+                );
+                footLeg.position.set(cx, (deckY + frameThick / 2) / 2, cz);
+                footLeg.castShadow = true;
+                footLeg.receiveShadow = true;
+                group.add(footLeg);
+
+                const holeDark = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.22, 0.22, deckY + frameThick + 0.05, 16),
+                    materials.blackPlastic
+                );
+                holeDark.position.set(cx, (deckY + frameThick / 2) / 2, cz);
+                group.add(holeDark);
+            });
+        });
+
+        // 6. Under-Deck ESP32 Mounting Bracket Rails
+        [-0.95, 0.95].forEach(xRail => {
+            const mountTab = new THREE.Mesh(
+                new THREE.BoxGeometry(0.28, 0.55, 3.6),
+                materials.orangePLA
+            );
+            mountTab.position.set(xRail, deckY - 0.35, 1.45);
+            mountTab.castShadow = true;
+            group.add(mountTab);
+        });
+
+        // 7. Center Hub Collar holding Servo 1 vertically on top of the skeleton deck
+        const centerHub = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.9, 2.1, 1.15, 32),
+            materials.orangePLA
+        );
+        centerHub.position.y = deckY + 0.68;
+        centerHub.castShadow = true;
+        centerHub.receiveShadow = true;
+        group.add(centerHub);
+
+        // White 3D-printed Servo 1 Collar Clamp on top of center hub
+        const whiteCollar = new THREE.Mesh(
+            new THREE.BoxGeometry(2.0, 1.05, 2.65),
+            materials.whitePLA
+        );
+        whiteCollar.position.set(0, deckY + 1.55, -0.52);
+        whiteCollar.castShadow = true;
+        group.add(whiteCollar);
+
+        // CAD Square Base Dimension Bars (14 cm x 14 cm)
+        baseDimGroup = new THREE.Group();
+        group.add(baseDimGroup);
+
+        const frontBar = new THREE.Mesh(
+            new THREE.BoxGeometry(BASE_SQUARE_SIZE, 0.05, 0.05),
+            materials.dimGold
+        );
+        frontBar.position.set(0, 0.15, halfBase + 0.65);
+        baseDimGroup.add(frontBar);
+
+        [-halfBase, halfBase].forEach(xEdge => {
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.65), materials.dimGold);
+            tick.position.set(xEdge, 0.15, halfBase + 0.35);
+            baseDimGroup.add(tick);
+        });
+
+        const leftBar = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 0.05, BASE_SQUARE_SIZE),
+            materials.dimGold
+        );
+        leftBar.position.set(-halfBase - 0.65, 0.15, 0);
+        baseDimGroup.add(leftBar);
+
+        [-halfBase, halfBase].forEach(zEdge => {
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.05, 0.05), materials.dimGold);
+            tick.position.set(-halfBase - 0.35, 0.15, zEdge);
+            baseDimGroup.add(tick);
+        });
+
+        baseDimAnchor = new THREE.Object3D();
+        baseDimAnchor.position.set(0, 0.35, halfBase + 0.9);
+        group.add(baseDimAnchor);
+
+        return group;
+    }
+
+    /**
+     * Build the ESP32 DevKit V1 Board mounted underneath the hollow skeleton base
+     */
+    function createArduinoBoard() {
+        const group = new THREE.Group();
+
+        // Dark Matte Black ESP32 DevKit PCB (28 mm x 52 mm scaled)
+        const espBoard = new THREE.Mesh(
+            new THREE.BoxGeometry(1.95, 0.14, 3.65),
+            materials.espPcb
+        );
+        espBoard.castShadow = true;
+        espBoard.receiveShadow = true;
+        group.add(espBoard);
+
+        // Metallic ESP-WROOM-32 Wi-Fi / Bluetooth RF Shield Can
+        const rfModule = new THREE.Mesh(
+            new THREE.BoxGeometry(1.25, 0.22, 1.45),
+            materials.espShield
+        );
+        rfModule.position.set(0, 0.16, -0.85);
+        rfModule.castShadow = true;
+        group.add(rfModule);
+
+        // PCB Trace Antenna at the rear edge of ESP32
+        const antennaZone = new THREE.Mesh(
+            new THREE.BoxGeometry(1.25, 0.15, 0.42),
+            materials.blackPlastic
+        );
+        antennaZone.position.set(0, 0.04, -1.62);
+        group.add(antennaZone);
+
+        // Micro-USB / USB-C Port facing Front Edge for easy cable access under base
+        const usbPort = new THREE.Mesh(
+            new THREE.BoxGeometry(0.56, 0.24, 0.55),
+            materials.metalScrew
+        );
+        usbPort.position.set(0, 0.16, 1.65);
+        group.add(usbPort);
+
+        // EN & BOOT Tactile Push Buttons
+        [-0.45, 0.45].forEach(bx => {
+            const btn = new THREE.Mesh(
+                new THREE.BoxGeometry(0.24, 0.16, 0.24),
+                materials.metalScrew
+            );
+            btn.position.set(bx, 0.14, 1.25);
+            group.add(btn);
+        });
+
+        // Dual 15-Pin Header Rows along left & right edges
+        const headerGeo = new THREE.BoxGeometry(0.2, 0.48, 3.15);
+        [-0.82, 0.82].forEach(xPos => {
+            const header = new THREE.Mesh(headerGeo, materials.blackPlastic);
+            header.position.set(xPos, -0.22, 0.05);
+            group.add(header);
+        });
+
+        // Servo Signal & Power Wires routing up through the hollow base cutouts to Servo 1
+        const wireCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-0.82, 0.1, -0.2),
+            new THREE.Vector3(-1.25, 0.85, -0.6),
+            new THREE.Vector3(-0.45, 1.85, -0.9),
+            new THREE.Vector3(0, 2.35, -0.75)
+        ]);
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 20, 0.055, 8, false), materials.wireOrange));
+
+        const wireCurve2 = wireCurve.clone();
+        wireCurve2.points.forEach(p => p.x += 0.12);
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(wireCurve2, 20, 0.055, 8, false), materials.wireRed));
+
+        return group;
+    }
+
+    /**
+     * Build a 3D-Printed White Truss Column Segment with given length and bay count
+     */
+    function createIdenticalTrussFrame(length, bays) {
+        const frame = new THREE.Group();
+        const width = 2.55;
+        const depth = 2.05;
+        const wallThick = 0.24;
+
+        // 4 Vertical Corner Pillars
+        const pillarGeo = new THREE.BoxGeometry(wallThick, length, wallThick);
+        const offsets = [
+            [-width / 2 + wallThick / 2, -depth / 2 + wallThick / 2],
+            [width / 2 - wallThick / 2, -depth / 2 + wallThick / 2],
+            [-width / 2 + wallThick / 2, depth / 2 - wallThick / 2],
+            [width / 2 - wallThick / 2, depth / 2 - wallThick / 2]
+        ];
+        offsets.forEach(([ox, oz]) => {
+            const pillar = new THREE.Mesh(pillarGeo, materials.whitePLA);
+            pillar.position.set(ox, length / 2, oz);
+            pillar.castShadow = true;
+            pillar.receiveShadow = true;
+            frame.add(pillar);
+        });
+
+        // Horizontal Crossbars (Bottom, Mid levels, Top)
+        const levelCount = bays + 1;
+        for (let i = 0; i < levelCount; i++) {
+            const yPos = (i / bays) * (length - 0.24) + 0.12;
+            [-depth / 2 + wallThick / 2, depth / 2 - wallThick / 2].forEach(zPos => {
+                const barX = new THREE.Mesh(new THREE.BoxGeometry(width, 0.24, wallThick), materials.whitePLA);
+                barX.position.set(0, yPos, zPos);
+                barX.castShadow = true;
+                frame.add(barX);
+            });
+            [-width / 2 + wallThick / 2, width / 2 - wallThick / 2].forEach(xPos => {
+                const barZ = new THREE.Mesh(new THREE.BoxGeometry(wallThick, 0.24, depth), materials.whitePLA);
+                barZ.position.set(xPos, yPos, 0);
+                barZ.castShadow = true;
+                frame.add(barZ);
+            });
+        }
+
+        // X-Bracing Truss Struts on Front & Back faces
+        const bayHeight = length / bays;
+        const diagLen = Math.sqrt(Math.pow(width - 0.35, 2) + Math.pow(bayHeight - 0.2, 2));
+        const diagAngle = Math.atan2(bayHeight - 0.2, width - 0.35);
+
+        [-depth / 2 + wallThick / 2, depth / 2 - wallThick / 2].forEach(zPos => {
+            for (let b = 0; b < bays; b++) {
+                const yMid = (b + 0.5) * bayHeight;
+                const d1 = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.18, wallThick * 0.9), materials.whitePLA);
+                d1.position.set(0, yMid, zPos);
+                d1.rotation.z = diagAngle;
+                d1.castShadow = true;
+                frame.add(d1);
+
+                const d2 = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.18, wallThick * 0.9), materials.whitePLA);
+                d2.position.set(0, yMid, zPos);
+                d2.rotation.z = -diagAngle;
+                d2.castShadow = true;
+                frame.add(d2);
+            }
+        });
+
+        return frame;
+    }
+
+    /**
+     * Build a CAD Visual Dimension Ruler with end ticks
+     */
+    function createDimensionRuler(length, offsetX) {
+        const dimGroup = new THREE.Group();
+        dimGroup.position.x = offsetX;
+
+        const vLine = new THREE.Mesh(new THREE.BoxGeometry(0.05, length, 0.05), materials.dimGold);
+        vLine.position.y = length / 2;
+        dimGroup.add(vLine);
+
+        [0, length].forEach(yEnd => {
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.05, 0.05), materials.dimGold);
+            tick.position.set(offsetX > 0 ? -0.2 : 0.2, yEnd, 0);
+            dimGroup.add(tick);
+        });
+
+        return dimGroup;
+    }
+
+    /**
+     * Build the Lower Vertical Mast (10 cm = 100 mm)
+     */
+    function createLowerVerticalColumn() {
+        const colGroup = new THREE.Group();
+
+        // Bottom Turntable Coupling Plate
+        const bottomPlate = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.55, 1.55, 0.36, 28),
+            materials.whitePLA
+        );
+        bottomPlate.position.y = 0.18;
+        bottomPlate.castShadow = true;
+        colGroup.add(bottomPlate);
+
+        // Lower Truss Frame (10 cm / 3 bays)
+        const lowerTruss = createIdenticalTrussFrame(LOWER_MAST_LENGTH, 3);
+        colGroup.add(lowerTruss);
+
+        // Visual Dimension Ruler on Left Side (10 cm)
+        lowerDimGroup = createDimensionRuler(LOWER_MAST_LENGTH, -1.95);
+        colGroup.add(lowerDimGroup);
+
+        lowerDimAnchor = new THREE.Object3D();
+        lowerDimAnchor.position.set(-2.35, LOWER_MAST_LENGTH / 2, 0);
+        colGroup.add(lowerDimAnchor);
+
+        // Top Clevis Mount housing Servo 2 (facing Front-Back for 180° Left-Right swing)
+        const clevisBase = new THREE.Mesh(
+            new THREE.BoxGeometry(2.75, 0.32, 2.25),
+            materials.whitePLA
+        );
+        clevisBase.position.set(0, LOWER_MAST_LENGTH - 1.35, 0);
+        clevisBase.castShadow = true;
+        colGroup.add(clevisBase);
+
+        // Front & Rear Hinge Ears at Pivot (y = LOWER_MAST_LENGTH)
+        [-1.12, 1.12].forEach(zPos => {
+            const ear = new THREE.Mesh(
+                new THREE.BoxGeometry(2.15, 1.45, 0.24),
+                materials.whitePLA
+            );
+            ear.position.set(0, LOWER_MAST_LENGTH - 0.55, zPos);
+            ear.castShadow = true;
+            colGroup.add(ear);
+
+            const earCap = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.07, 1.07, 0.24, 24),
+                materials.whitePLA
+            );
+            earCap.rotation.x = Math.PI / 2;
+            earCap.position.set(0, LOWER_MAST_LENGTH, zPos);
+            colGroup.add(earCap);
+        });
+
+        // 180° Protractor Arc Guide (Left 0° <-> Top 90° <-> Right 180°)
+        const arcGeo = new THREE.RingGeometry(2.2, 4.2, 36, 1, 0, Math.PI);
+        const arcMesh = new THREE.Mesh(arcGeo, materials.proArc);
+        arcMesh.position.set(0, LOWER_MAST_LENGTH, 0);
+        colGroup.add(arcMesh);
+
+        // Servo 2 mounted vertically inside top clevis with shaft along +Z
+        servo2Group = createSG90Servo();
+        servo2Group.rotation.x = Math.PI / 2;
+        servo2Group.position.set(0, LOWER_MAST_LENGTH - 0.52, -0.35);
+        colGroup.add(servo2Group);
+
+        // Pivot Bolts (Front & Rear)
+        const frontBolt = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.24, 0.32, 16),
+            materials.metalScrew
+        );
+        frontBolt.rotation.x = Math.PI / 2;
+        frontBolt.position.set(0, LOWER_MAST_LENGTH, 1.24);
+        colGroup.add(frontBolt);
+
+        const rearBolt = frontBolt.clone();
+        rearBolt.position.z = -1.24;
+        colGroup.add(rearBolt);
+
+        // Internal Servo 2 Cable routed neatly down the mast
+        const wireCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-0.35, LOWER_MAST_LENGTH - 1.5, -0.5),
+            new THREE.Vector3(-0.45, LOWER_MAST_LENGTH * 0.5, -0.3),
+            new THREE.Vector3(-0.35, 0.3, -0.5)
+        ]);
+        colGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireCurve, 20, 0.065, 8, false), materials.wireOrange));
+
+        return colGroup;
+    }
+
+    /**
+     * Build the Upper Swinging Mast (4 cm = 40 mm) + Top Mounting Board (15 cm x 12 cm)
+     * Pivot (0,0,0) = Servo 2 Hinge Axis; at 90°, extends straight up (+Y)
+     */
+    function createUpperSwingingArm() {
+        const armGroup = new THREE.Group();
+
+        // Bottom Clevis Fork wrapping the hinge ears
+        [-0.86, 0.86].forEach(zPos => {
+            const cheek = new THREE.Mesh(
+                new THREE.BoxGeometry(2.25, 1.05, 0.22),
+                materials.whitePLA
+            );
+            cheek.position.set(0, 0.35, zPos);
+            cheek.castShadow = true;
+            armGroup.add(cheek);
+
+            const cheekCap = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.85, 0.85, 0.22, 20),
+                materials.whitePLA
+            );
+            cheekCap.rotation.x = Math.PI / 2;
+            cheekCap.position.set(0, 0, zPos);
+            armGroup.add(cheekCap);
+        });
+
+        // Upper Truss Frame (4 cm / 1 bay)
+        const upperTruss = createIdenticalTrussFrame(UPPER_MAST_LENGTH, 1);
+        armGroup.add(upperTruss);
+
+        // Visual Dimension Ruler on Right Side (4 cm)
+        upperDimGroup = createDimensionRuler(UPPER_MAST_LENGTH, 1.95);
+        armGroup.add(upperDimGroup);
+
+        upperDimAnchor = new THREE.Object3D();
+        upperDimAnchor.position.set(2.35, UPPER_MAST_LENGTH / 2, 0);
+        armGroup.add(upperDimAnchor);
+
+        // Top Flange Adapter at y = UPPER_MAST_LENGTH (4 cm)
+        const tipCap = new THREE.Mesh(
+            new THREE.BoxGeometry(3.2, 0.32, 3.0),
+            materials.whitePLA
+        );
+        tipCap.position.set(0, UPPER_MAST_LENGTH - 0.12, 0);
+        tipCap.castShadow = true;
+        armGroup.add(tipCap);
+
+        // =========================================================================
+        // TOP PLATFORM BOARD: 15 cm (Width X) x 12 cm (Depth Z)
+        // =========================================================================
+        topBoardGroup = new THREE.Group();
+        topBoardGroup.position.set(0, UPPER_MAST_LENGTH + 0.04, 0);
+        armGroup.add(topBoardGroup);
+
+        // Main 15 cm x 12 cm Platform Plate
+        const boardMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(BOARD_WIDTH, BOARD_THICK, BOARD_DEPTH),
+            materials.topBoardMat
+        );
+        boardMesh.position.y = BOARD_THICK / 2;
+        boardMesh.castShadow = true;
+        boardMesh.receiveShadow = true;
+        topBoardGroup.add(boardMesh);
+
+        // Subtle 1 cm Grid Lines etched onto the top surface (15 x 12 squares)
+        const gridLineMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+        for (let gx = -BOARD_WIDTH / 2 + 1; gx < BOARD_WIDTH / 2; gx += 1.0) {
+            const lineX = new THREE.Mesh(
+                new THREE.BoxGeometry(0.03, 0.015, BOARD_DEPTH - 0.3),
+                gridLineMat
+            );
+            lineX.position.set(gx, BOARD_THICK + 0.008, 0);
+            topBoardGroup.add(lineX);
+        }
+        for (let gz = -BOARD_DEPTH / 2 + 1; gz < BOARD_DEPTH / 2; gz += 1.0) {
+            const lineZ = new THREE.Mesh(
+                new THREE.BoxGeometry(BOARD_WIDTH - 0.3, 0.015, 0.03),
+                gridLineMat
+            );
+            lineZ.position.set(0, BOARD_THICK + 0.008, gz);
+            topBoardGroup.add(lineZ);
+        }
+
+        // Raised Orange Perimeter Border Rim around the 15 x 12 cm Board
+        const rimThick = 0.22;
+        const rimHeight = 0.34;
+        const fbRimGeo = new THREE.BoxGeometry(BOARD_WIDTH, rimHeight, rimThick);
+        const lrRimGeo = new THREE.BoxGeometry(rimThick, rimHeight, BOARD_DEPTH);
+
+        [-BOARD_DEPTH / 2 + rimThick / 2, BOARD_DEPTH / 2 - rimThick / 2].forEach(zPos => {
+            const rim = new THREE.Mesh(fbRimGeo, materials.orangePLA);
+            rim.position.set(0, rimHeight / 2, zPos);
+            rim.castShadow = true;
+            topBoardGroup.add(rim);
+        });
+        [-BOARD_WIDTH / 2 + rimThick / 2, BOARD_WIDTH / 2 - rimThick / 2].forEach(xPos => {
+            const rim = new THREE.Mesh(lrRimGeo, materials.orangePLA);
+            rim.position.set(xPos, rimHeight / 2, 0);
+            rim.castShadow = true;
+            topBoardGroup.add(rim);
+        });
+
+        // 4 Corner M3 Mounting Holes on the 15 x 12 cm Board
+        const cornerOffX = BOARD_WIDTH / 2 - 0.7;
+        const cornerOffZ = BOARD_DEPTH / 2 - 0.7;
+        [-cornerOffX, cornerOffX].forEach(hx => {
+            [-cornerOffZ, cornerOffZ].forEach(hz => {
+                const holeRing = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.24, 0.24, BOARD_THICK + 0.04, 16),
+                    materials.blackPlastic
+                );
+                holeRing.position.set(hx, BOARD_THICK / 2, hz);
+                topBoardGroup.add(holeRing);
+            });
+        });
+
+        // 4 Center Mounting Screws fastening the 15 x 12 cm Board to the Upper Mast
+        [-1.0, 1.0].forEach(sx => {
+            [-1.0, 1.0].forEach(sz => {
+                const screw = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.18, 0.18, 0.14, 16),
+                    materials.metalScrew
+                );
+                screw.position.set(sx, BOARD_THICK + 0.06, sz);
+                topBoardGroup.add(screw);
+            });
+        });
+
+        // CAD Visual Dimension Rulers for the 15 cm x 12 cm Top Board
+        boardDimGroup = new THREE.Group();
+        topBoardGroup.add(boardDimGroup);
+
+        // 15 cm Width Bar (along front edge +Z)
+        const bar15cm = new THREE.Mesh(
+            new THREE.BoxGeometry(BOARD_WIDTH, 0.05, 0.05),
+            materials.dimEmerald
+        );
+        bar15cm.position.set(0, 0.2, BOARD_DEPTH / 2 + 0.65);
+        boardDimGroup.add(bar15cm);
+
+        [-BOARD_WIDTH / 2, BOARD_WIDTH / 2].forEach(xEdge => {
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.65), materials.dimEmerald);
+            tick.position.set(xEdge, 0.2, BOARD_DEPTH / 2 + 0.35);
+            boardDimGroup.add(tick);
+        });
+
+        // 12 cm Depth Bar (along right edge +X)
+        const bar12cm = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 0.05, BOARD_DEPTH),
+            materials.dimEmerald
+        );
+        bar12cm.position.set(BOARD_WIDTH / 2 + 0.65, 0.2, 0);
+        boardDimGroup.add(bar12cm);
+
+        [-BOARD_DEPTH / 2, BOARD_DEPTH / 2].forEach(zEdge => {
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.05, 0.05), materials.dimEmerald);
+            tick.position.set(BOARD_WIDTH / 2 + 0.35, 0.2, zEdge);
+            boardDimGroup.add(tick);
+        });
+
+        boardDimAnchor = new THREE.Object3D();
+        boardDimAnchor.position.set(0, 0.45, BOARD_DEPTH / 2 + 0.9);
+        topBoardGroup.add(boardDimAnchor);
+
+        return armGroup;
+    }
+
+    /**
+     * Initialize Three.js Scene, Lighting, Grid & Robot Assembly
+     */
+    function init() {
+        const container = document.getElementById('canvas-container');
+
+        // 1. Scene
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+        scene.fog = new THREE.FogExp2(0x0f172a, 0.011);
+
+        // 2. Camera
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+        updateCameraPosition();
+
+        // 3. Renderer
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.insertBefore(renderer.domElement, container.firstChild);
+
+        // 4. Studio Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.68);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+        dirLight.position.set(16, 28, 18);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 2;
+        dirLight.shadow.camera.far = 75;
+        const d = 22;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.4);
+        rimLight.position.set(-16, 14, -14);
+        scene.add(rimLight);
+
+        // 5. CAD Ground Grid & Shadow Catcher
+        const gridHelper = new THREE.GridHelper(48, 48, 0x334155, 0x1e293b);
+        scene.add(gridHelper);
+
+        const groundPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 60),
+            new THREE.ShadowMaterial({ opacity: 0.35 })
+        );
+        groundPlane.rotation.x = -Math.PI / 2;
+        groundPlane.receiveShadow = true;
+        scene.add(groundPlane);
+
+        // --- ASSEMBLE ROBOT HIERARCHY ---
+        // 1. Static Orange Skeleton Base (14x14 cm with open cutouts)
+        baseGroup = createOrangeBase();
+        scene.add(baseGroup);
+
+        // ESP32 DevKit mounted underneath the hollow skeleton base (visible through the cutouts)
+        arduinoGroup = createArduinoBoard();
+        arduinoGroup.position.set(0, 0.72, 1.45);
+        arduinoGroup.rotation.y = 0;
+        baseGroup.add(arduinoGroup);
+
+        // 2. Servo 1 (Base Pan Servo - mounted vertically in center hub above skeleton deck)
+        servo1Group = createSG90Servo();
+        servo1Group.position.set(0, 2.6, -0.52);
+        baseGroup.add(servo1Group);
+
+        // 3. Pan Turret Group (Rotates around Y-axis driven by Servo 1)
+        panTurretGroup = new THREE.Group();
+        panTurretGroup.position.set(0, 4.3, 0);
+        scene.add(panTurretGroup);
+
+        const lowerColumn = createLowerVerticalColumn();
+        panTurretGroup.add(lowerColumn);
+
+        // 4. Upper Swinging Mast Group (Pivots at y = LOWER_MAST_LENGTH = 10 cm driven by Servo 2)
+        tiltArmGroup = createUpperSwingingArm();
+        tiltArmGroup.position.set(0, LOWER_MAST_LENGTH, 0);
+        panTurretGroup.add(tiltArmGroup);
+
+        setupInteractions();
+        setupUIControls();
+    }
+
+    /**
+     * Update 3D Camera Coordinates from Spherical Orbit State
+     */
+    function updateCameraPosition() {
+        camera.position.x = cameraTarget.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+        camera.position.y = cameraTarget.y + spherical.radius * Math.cos(spherical.phi);
+        camera.position.z = cameraTarget.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+        camera.lookAt(cameraTarget);
+    }
+
+    /**
+     * Quick Camera Angle Presets
+     */
+    function setCameraView(preset) {
+        cameraTarget.set(0, 10.5, 0);
+        if (preset === 'iso') {
+            spherical = { radius: 34, theta: 0.65, phi: 1.05 };
+        } else if (preset === 'front') {
+            spherical = { radius: 32, theta: 0.0, phi: 1.25 };
+        } else if (preset === 'side') {
+            spherical = { radius: 32, theta: Math.PI / 2, phi: 1.25 };
+        } else if (preset === 'top') {
+            spherical = { radius: 32, theta: 0.0, phi: 0.15 };
+        }
+        updateCameraPosition();
+    }
+
+    /**
+     * Setup Mouse & Touch Camera Controls
+     */
+    function setupInteractions() {
+        const dom = renderer.domElement;
+
+        dom.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            isPanning = (e.button === 2 || e.shiftKey);
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            prevMouse = { x: e.clientX, y: e.clientY };
+
+            if (isPanning) {
+                cameraTarget.y += dy * 0.025;
+                cameraTarget.x -= dx * 0.025 * Math.cos(spherical.theta);
+                cameraTarget.z += dx * 0.025 * Math.sin(spherical.theta);
+            } else {
+                spherical.theta -= dx * 0.008;
+                spherical.phi = Math.max(0.12, Math.min(Math.PI / 2 - 0.04, spherical.phi - dy * 0.008));
+            }
+            updateCameraPosition();
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        dom.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            spherical.radius = Math.max(12, Math.min(60, spherical.radius + e.deltaY * 0.02));
+            updateCameraPosition();
+        }, { passive: false });
+
+        // Touch Support
+        let lastTouchDist = 0;
+        dom.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                lastTouchDist = Math.hypot(dx, dy);
+            }
+        }, { passive: true });
+
+        dom.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && isDragging) {
+                const dx = e.touches[0].clientX - prevMouse.x;
+                const dy = e.touches[0].clientY - prevMouse.y;
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                spherical.theta -= dx * 0.01;
+                spherical.phi = Math.max(0.15, Math.min(Math.PI / 2 - 0.05, spherical.phi - dy * 0.01));
+                updateCameraPosition();
+            } else if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                spherical.radius = Math.max(12, Math.min(60, spherical.radius - (dist - lastTouchDist) * 0.05));
+                lastTouchDist = dist;
+                updateCameraPosition();
+            }
+        }, { passive: true });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    }
+
+    /**
+     * Setup UI Sliders, Presets & Buttons
+     */
+    function setupUIControls() {
+        const s1Slider = document.getElementById('servo1-slider');
+        const s2Slider = document.getElementById('servo2-slider');
+        const btnAuto = document.getElementById('btn-auto');
+        const btnExplode = document.getElementById('btn-explode');
+        const btnDim = document.getElementById('btn-dim');
+        const btnWire = document.getElementById('btn-wireframe');
+        const btnLabels = document.getElementById('btn-labels');
+        const btnReset = document.getElementById('btn-reset');
+
+        s1Slider.addEventListener('input', (e) => {
+            isAutoDemo = false;
+            updateAutoButtonUI();
+            servo1Angle = parseInt(e.target.value, 10);
+            updateAngleLabels();
+        });
+
+        s2Slider.addEventListener('input', (e) => {
+            isAutoDemo = false;
+            updateAutoButtonUI();
+            servo2Angle = parseInt(e.target.value, 10);
+            updateAngleLabels();
+        });
+
+        document.getElementById('btn-left').addEventListener('click', () => {
+            isAutoDemo = false;
+            updateAutoButtonUI();
+            servo2Angle = 0;
+            s2Slider.value = 0;
+            updateAngleLabels();
+        });
+
+        document.getElementById('btn-up').addEventListener('click', () => {
+            isAutoDemo = false;
+            updateAutoButtonUI();
+            servo2Angle = 90;
+            s2Slider.value = 90;
+            updateAngleLabels();
+        });
+
+        document.getElementById('btn-right').addEventListener('click', () => {
+            isAutoDemo = false;
+            updateAutoButtonUI();
+            servo2Angle = 180;
+            s2Slider.value = 180;
+            updateAngleLabels();
+        });
+
+        btnAuto.addEventListener('click', () => {
+            isAutoDemo = !isAutoDemo;
+            updateAutoButtonUI();
+        });
+
+        btnExplode.addEventListener('click', () => {
+            isExploded = !isExploded;
+            btnExplode.classList.toggle('bg-amber-500/20', isExploded);
+            btnExplode.classList.toggle('border-amber-500/50', isExploded);
+            btnExplode.classList.toggle('text-amber-300', isExploded);
+        });
+
+        btnDim.addEventListener('click', () => {
+            showDimensions = !showDimensions;
+            btnDim.textContent = showDimensions ? 'Ukuran: On' : 'Ukuran: Off';
+            if (lowerDimGroup) lowerDimGroup.visible = showDimensions;
+            if (upperDimGroup) upperDimGroup.visible = showDimensions;
+            if (boardDimGroup) boardDimGroup.visible = showDimensions;
+            if (baseDimGroup) baseDimGroup.visible = showDimensions;
+        });
+
+        btnWire.addEventListener('click', () => {
+            isWireframe = !isWireframe;
+            Object.values(materials).forEach(mat => {
+                if ('wireframe' in mat) mat.wireframe = isWireframe;
+            });
+            btnWire.classList.toggle('bg-sky-500/20', isWireframe);
+            btnWire.classList.toggle('text-sky-300', isWireframe);
+        });
+
+        btnLabels.addEventListener('click', () => {
+            showLabels = !showLabels;
+            btnLabels.textContent = showLabels ? 'Label: On' : 'Label: Off';
+            document.getElementById('labels-container').style.opacity = showLabels ? '1' : '0';
+        });
+
+        btnReset.addEventListener('click', () => {
+            isAutoDemo = false;
+            isExploded = false;
+            servo1Angle = 90;
+            servo2Angle = 90;
+            s1Slider.value = 90;
+            s2Slider.value = 90;
+            updateAngleLabels();
+            updateAutoButtonUI();
+            btnExplode.classList.remove('bg-amber-500/20', 'border-amber-500/50', 'text-amber-300');
+            setCameraView('iso');
+        });
+
+        // ESP32 Code Modal Handlers
+        const codeModal = document.getElementById('code-modal');
+        const btnCodeModal = document.getElementById('btn-code-modal');
+        const btnCloseModal = document.getElementById('btn-close-modal');
+        const btnCopyCode = document.getElementById('btn-copy-code');
+
+        btnCodeModal.addEventListener('click', () => {
+            codeModal.classList.remove('hidden');
+            codeModal.classList.add('flex');
+        });
+
+        btnCloseModal.addEventListener('click', () => {
+            codeModal.classList.add('hidden');
+            codeModal.classList.remove('flex');
+        });
+
+        codeModal.addEventListener('click', (e) => {
+            if (e.target === codeModal) {
+                codeModal.classList.add('hidden');
+                codeModal.classList.remove('flex');
+            }
+        });
+
+        btnCopyCode.addEventListener('click', () => {
+            const codeText = document.getElementById('arduino-code-block').innerText;
+            const tempTextArea = document.createElement('textarea');
+            tempTextArea.value = codeText;
+            document.body.appendChild(tempTextArea);
+            tempTextArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempTextArea);
+
+            btnCopyCode.textContent = '✓ Tersalin!';
+            setTimeout(() => {
+                btnCopyCode.textContent = 'Salin Kode';
+            }, 2000);
+        });
+    }
+
+    function updateAngleLabels() {
+        document.getElementById('servo1-val').textContent = servo1Angle + '°';
+        let dirText = '';
+        if (servo2Angle === 90) dirText = ' (Tegak)';
+        else if (servo2Angle < 90) dirText = ` (Kiri ${90 - servo2Angle}°)`;
+        else dirText = ` (Kanan ${servo2Angle - 90}°)`;
+        document.getElementById('servo2-val').textContent = servo2Angle + '°' + dirText;
+    }
+
+    function updateAutoButtonUI() {
+        const btnAuto = document.getElementById('btn-auto');
+        if (isAutoDemo) {
+            btnAuto.classList.add('bg-emerald-500/20', 'border-emerald-500/50', 'text-emerald-300');
+            btnAuto.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Hentikan Simulasi`;
+        } else {
+            btnAuto.classList.remove('bg-emerald-500/20', 'border-emerald-500/50', 'text-emerald-300');
+            btnAuto.innerHTML = `<svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> Simulasi Otomatis`;
+        }
+    }
+
+    /**
+     * Project 3D Object Positions to 2D Screen Space for Floating Engineering Labels
+     */
+    function projectToScreen(obj, offset = new THREE.Vector3()) {
+        const pos = new THREE.Vector3();
+        obj.getWorldPosition(pos);
+        pos.add(offset);
+        pos.project(camera);
+
+        return {
+            x: (pos.x * 0.5 + 0.5) * window.innerWidth,
+            y: (-(pos.y * 0.5) + 0.5) * window.innerHeight,
+            visible: pos.z < 1
+        };
+    }
+
+    function updateAnnotations() {
+        if (!showLabels) return;
+
+        const lblS1 = document.getElementById('label-servo1');
+        const lblS2 = document.getElementById('label-servo2');
+        const lblArd = document.getElementById('label-arduino');
+        const lblTip = document.getElementById('label-tip');
+        const lblDimLower = document.getElementById('label-dim-lower');
+        const lblDimUpper = document.getElementById('label-dim-upper');
+        const lblDimBoard = document.getElementById('label-dim-board');
+        const lblDimBase = document.getElementById('label-dim-base');
+
+        const p1 = projectToScreen(servo1Group, new THREE.Vector3(-1.8, 0.2, 0));
+        const p2 = projectToScreen(servo2Group, new THREE.Vector3(2.2, 0.4, 0));
+        const p3 = projectToScreen(arduinoGroup, new THREE.Vector3(2.2, -0.2, 0.8));
+        const p4 = projectToScreen(topBoardGroup, new THREE.Vector3(0, 1.3, 0));
+
+        lblS1.style.left = `${p1.x}px`; lblS1.style.top = `${p1.y}px`;
+        lblS2.style.left = `${p2.x}px`; lblS2.style.top = `${p2.y}px`;
+        lblArd.style.left = `${p3.x}px`; lblArd.style.top = `${p3.y}px`;
+        lblTip.style.left = `${p4.x}px`; lblTip.style.top = `${p4.y}px`;
+
+        if (showDimensions && lowerDimAnchor && upperDimAnchor && boardDimAnchor && baseDimAnchor) {
+            const pDim1 = projectToScreen(lowerDimAnchor);
+            const pDim2 = projectToScreen(upperDimAnchor);
+            const pDim3 = projectToScreen(boardDimAnchor);
+            const pDim4 = projectToScreen(baseDimAnchor);
+
+            lblDimLower.style.display = 'block';
+            lblDimUpper.style.display = 'block';
+            lblDimBoard.style.display = 'block';
+            lblDimBase.style.display = 'block';
+
+            lblDimLower.style.left = `${pDim1.x}px`; lblDimLower.style.top = `${pDim1.y}px`;
+            lblDimUpper.style.left = `${pDim2.x}px`; lblDimUpper.style.top = `${pDim2.y}px`;
+            lblDimBoard.style.left = `${pDim3.x}px`; lblDimBoard.style.top = `${pDim3.y}px`;
+            lblDimBase.style.left = `${pDim4.x}px`; lblDimBase.style.top = `${pDim4.y}px`;
+        } else {
+            lblDimLower.style.display = 'none';
+            lblDimUpper.style.display = 'none';
+            lblDimBoard.style.display = 'none';
+            lblDimBase.style.display = 'none';
+        }
+    }
+
+    /**
+     * Main Render & Kinematics Animation Loop
+     */
+    function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        // Smoothly interpolate Exploded View factor
+        const targetExplode = isExploded ? 1 : 0;
+        explodeFactor += (targetExplode - explodeFactor) * 0.08;
+
+        // Auto Demo Kinematics (Demonstrates 90° Upright -> Left -> Right & Pan)
+        if (isAutoDemo) {
+            servo2Angle = Math.round(90 + Math.sin(t * 1.6) * 80);
+            servo1Angle = Math.round(90 + Math.sin(t * 0.7) * 55);
+            document.getElementById('servo1-slider').value = servo1Angle;
+            document.getElementById('servo2-slider').value = servo2Angle;
+            updateAngleLabels();
+        }
+
+        // Apply Exploded Offsets so user can inspect how the 2-servo & under-base ESP32 assembly fits together
+        servo1Group.position.y = 2.6 + explodeFactor * 1.4;
+        panTurretGroup.position.y = 4.3 + explodeFactor * 3.0;
+        tiltArmGroup.position.y = LOWER_MAST_LENGTH + explodeFactor * 2.8;
+        if (topBoardGroup) topBoardGroup.position.y = UPPER_MAST_LENGTH + 0.04 + explodeFactor * 2.2;
+        arduinoGroup.position.z = 1.45 + explodeFactor * 2.8;
+        arduinoGroup.position.y = 0.72 - explodeFactor * 0.25;
+
+        // Apply Servo 1 (Pan / Yaw around Y-axis: 90° = front)
+        const panRad = THREE.MathUtils.degToRad(servo1Angle - 90);
+        panTurretGroup.rotation.y = panRad;
+
+        // Apply Servo 2 (Left-Up-Right swing around Z-axis: 90° = 0 rad straight up)
+        // 0° -> +90° (Left), 90° -> 0° (Straight Up), 180° -> -90° (Right)
+        const tiltRad = THREE.MathUtils.degToRad(90 - servo2Angle);
+        tiltArmGroup.rotation.z = tiltRad;
+
+        updateAnnotations();
+        renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+        init();
+        animate();
+    };
+</script>
+</body>
+</html>
